@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>音轨跃迁：Beat Runner</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- 主画布 -->
+  <canvas id="gameCanvas"></canvas>
+  <!-- 本地关卡背景音乐：由 JS 根据当前关卡切换 src，在用户点击开始后播放。 -->
+  <audio id="bg-music" class="background-music" preload="auto" aria-hidden="true"></audio>
+
+  <!-- UI 覆盖层 -->
+  <div id="ui-overlay">
+
+    <!-- 故事序章：首次进入时在标题页之前展示三页本地插画 -->
+    <div id="screen-story" class="screen active" aria-hidden="false">
+      <div class="story-backdrop" aria-hidden="true"></div>
+      <div class="story-stage" id="story-stage">
+        <div class="story-kicker">A STORY IN SOUND · 序章</div>
+        <div class="story-art-wrap">
+          <div class="story-page-card" id="story-page-card">
+            <img id="story-image" class="story-image" src="assets/story/story-1.png" alt="故事序章第 1 页：小球生活在音乐世界">
+          </div>
+        </div>
+        <div class="story-progress" aria-label="故事进度">
+          <span class="story-dot active" id="story-dot-1"></span>
+          <span class="story-dot" id="story-dot-2"></span>
+          <span class="story-dot" id="story-dot-3"></span>
+        </div>
+        <div class="story-controls">
+          <div class="story-page-label" id="story-page-label">1 / 3</div>
+        </div>
+        <p class="story-hint">点击画面或按空格继续</p>
+      </div>
+    </div>
+
+    <!-- 成就展示页（最终关 A 及以上，仅全局显示一次） -->
+    <div id="screen-achievement" class="screen" aria-hidden="true">
+      <div class="achievement-stage" id="achievement-stage" role="button" tabindex="0" aria-label="点击或按空格继续">
+        <div class="achievement-image-frame">
+          <img id="achievement-image" class="achievement-image" src="assets/story/achievement-music-messenger.png" alt="获得成就：音乐使者">
+        </div>
+        <p class="achievement-hint">点击画面或按空格继续</p>
+      </div>
+    </div>
+
+    <!-- 加载画面 -->
+    <div id="screen-loading" class="screen">
+      <div class="loading-content">
+        <div class="game-logo">
+          <span class="logo-beat">BEAT</span>
+          <span class="logo-runner">RUNNER</span>
+        </div>
+        <div class="subtitle">音轨跃迁</div>
+        <div class="loading-bar-wrap">
+          <div id="loading-bar" class="loading-bar"></div>
+        </div>
+        <div id="loading-text" class="loading-text">初始化中...</div>
+      </div>
+    </div>
+
+    <!-- 标题页 -->
+    <div id="screen-title" class="screen">
+      <div class="title-content">
+        <div class="title-kicker">MTX · MUSIC INTERACTION</div>
+        <h1 class="game-title" aria-label="音轨跃迁">
+          <span>音轨</span><span>跃迁</span>
+        </h1>
+        <div class="game-title-en">BEAT // RUNNER</div>
+        <p class="title-tagline">跟随节拍，穿越声浪</p>
+        <div class="title-buttons">
+          <button class="btn btn-primary btn-enter" id="btn-start">进入音轨 <span>→</span></button>
+          <div class="title-subactions">
+            <button class="btn btn-secondary" id="btn-levels">选择章节</button>
+            <button class="btn btn-secondary btn-talent-entry" id="btn-talents">天赋 <span id="talent-current-label">积分共鸣</span></button>
+            <button class="btn btn-secondary" id="btn-tutorial">操作手册</button>
+            <button class="btn btn-secondary" id="btn-settings">声音实验室</button>
+          </div>
+        </div>
+        <div class="title-sensitivity">
+          <label for="mouse-sensitivity">鼠标灵敏度</label>
+          <input type="range" id="mouse-sensitivity" min="50" max="150" step="5" value="100" aria-label="鼠标灵敏度">
+          <output id="mouse-sensitivity-value" for="mouse-sensitivity">100</output>
+          <span>正常 100</span>
+        </div>
+        <div class="title-version">v2.25 · 手机天赋页退出修复 · A 级门槛 50% · 双击 index.html 即可运行</div>
+      </div>
+      <!-- 节拍指示器 -->
+      <div id="title-beat-indicator" class="beat-indicator-wrap">
+        <div class="beat-dot" id="beat-dot-1"></div>
+        <div class="beat-dot" id="beat-dot-2"></div>
+        <div class="beat-dot" id="beat-dot-3"></div>
+        <div class="beat-dot" id="beat-dot-4"></div>
+      </div>
+    </div>
+
+    <!-- 关卡选择页 -->
+    <div id="screen-levels" class="screen">
+      <div class="panel">
+        <h2 class="panel-title">关卡选择</h2>
+        <div class="level-cards" id="level-cards">
+          <!-- 由 JS 动态生成 -->
+        </div>
+        <button class="btn btn-secondary" id="btn-levels-back">返回</button>
+      </div>
+    </div>
+
+    <!-- 天赋选择页 -->
+    <div id="screen-talents" class="screen">
+      <button type="button" class="talent-close-floating" id="btn-talents-close" aria-label="完成天赋选择并返回首页">完成 ✓</button>
+      <div class="panel talent-panel">
+        <div class="talent-kicker">CHOOSE ONE · 三选一</div>
+        <h2 class="panel-title">天赋系统</h2>
+        <p class="talent-intro">每局只能携带一个天赋。选择会自动保存，并从下一局开始生效。</p>
+
+        <div class="talent-selection-burst" id="talent-selection-burst" aria-live="polite">
+          <span class="talent-burst-orb"></span>
+          <strong id="talent-selection-name">积分共鸣</strong>
+          <small>天赋已锁定</small>
+        </div>
+
+        <div class="talent-options" role="radiogroup" aria-label="选择一个天赋">
+          <button type="button" class="talent-card" id="talent-option-1" data-talent="1" role="radio" aria-checked="false">
+            <span class="talent-number">01</span>
+            <span class="talent-icon talent-icon-score">×2</span>
+            <span class="talent-copy">
+              <strong>积分共鸣</strong>
+              <small>所有积分获得 ×2</small>
+              <em>与冲刺双倍效果叠加</em>
+            </span>
+            <span class="talent-check">已选择</span>
+          </button>
+
+          <button type="button" class="talent-card" id="talent-option-2" data-talent="2" role="radio" aria-checked="false">
+            <span class="talent-number">02</span>
+            <span class="talent-icon talent-icon-jump">↟</span>
+            <span class="talent-copy">
+              <strong>本能跃迁</strong>
+              <small>碰到普通障碍时，有 20% 概率自动跳过</small>
+              <em>触发时播放小球跃起动画</em>
+            </span>
+            <span class="talent-check">已选择</span>
+          </button>
+
+          <button type="button" class="talent-card" id="talent-option-3" data-talent="3" role="radio" aria-checked="false">
+            <span class="talent-number">03</span>
+            <span class="talent-icon talent-icon-shield">A</span>
+            <span class="talent-copy">
+              <strong>快速充能</strong>
+              <small>A 音盾冷却减少 3 秒</small>
+              <em>冷却从 18 秒缩短至 15 秒</em>
+            </span>
+            <span class="talent-check">已选择</span>
+          </button>
+        </div>
+
+        <div class="talent-footer">
+          <span id="talent-active-summary">当前：积分共鸣 · 所有积分 ×2</span>
+          <button class="btn btn-secondary" id="btn-talents-back">返回首页</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 玩法说明弹窗 -->
+    <div id="screen-tutorial" class="screen">
+      <div class="panel tutorial-panel">
+        <h2 class="panel-title">操作手册</h2>
+        <div class="tutorial-content">
+          <div class="tutorial-section">
+            <h3>基本操作</h3>
+            <ul>
+              <li>🖱️ <strong>鼠标移动 / 触摸拖动</strong> — 控制小球左右移动</li>
+              <li>⌨️ <strong>Esc/P</strong> — 暂停/继续</li>
+              <li>⌨️ <strong>M</strong> — 静音切换</li>
+            </ul>
+          </div>
+          <div class="tutorial-section">
+            <h3>四种技能</h3>
+            <div class="tutorial-skills">
+              <article class="tutorial-skill skill-cyan"><b>A</b><div><strong>音盾</strong><span>持续免疫普通碰撞｜5秒｜冷却18秒</span></div></article>
+              <article class="tutorial-skill skill-purple"><b>S</b><div><strong>慢拍</strong><span>障碍减速｜4秒｜冷却15秒</span></div></article>
+              <article class="tutorial-skill skill-gold"><b>D</b><div><strong>节奏冲刺</strong><span>短暂无敌、音符双倍分｜冷却12秒</span></div></article>
+              <article class="tutorial-skill skill-pink"><b>F</b><div><strong>音爆</strong><span>满能量清障｜每获得100分充能20%</span></div></article>
+            </div>
+          </div>
+          <div class="tutorial-section">
+            <h3>关卡歌曲与节拍</h3>
+            <p>三关分别使用本地音频 <strong>IMMORTALS</strong>、<strong>LOSE CONTROL</strong> 和 <strong>WAY BACK</strong>。障碍物严格按每首歌的主拍网格出现，强拍会触发赛道脉冲。</p>
+          </div>
+          <div class="tutorial-section">
+            <h3>完美节拍</h3>
+            <p>强拍附近 <strong>±120ms</strong> 内释放技能，可触发<span class="highlight">完美节拍</span>！获得额外分数和增强效果。</p>
+            <p>注意界面底部的<span class="highlight">节拍指示器</span>，闪光时即为强拍。</p>
+          </div>
+          <div class="tutorial-section">
+            <h3>得分规则</h3>
+            <ul>
+              <li>🎵 普通音符 +100 分</li>
+              <li>⭐ 稀有音符 +300 分</li>
+              <li>✨ 完美节拍技能 +500 分</li>
+              <li>连续操作提升 Combo 倍率</li>
+              <li>冲刺期间收集得分翻倍</li>
+            </ul>
+          </div>
+          <div class="tutorial-section">
+            <h3>通关与解锁</h3>
+            <p>评级只看 HUD 显示的通关率：B 需 38%，A 需 50%，S 需 72%，S+ 需 86%。达到 <strong>A 或以上</strong>即可解锁下一关。</p>
+          </div>
+        </div>
+        <button class="btn btn-primary" id="btn-tutorial-close">我知道了</button>
+      </div>
+    </div>
+
+    <!-- 音效设置弹窗 -->
+    <div id="screen-settings" class="screen">
+      <div class="panel">
+        <h2 class="panel-title">音效设置</h2>
+        <div class="settings-content">
+          <div class="setting-row">
+            <label>主音量</label>
+            <input type="range" id="volume-master" min="0" max="100" value="80">
+            <span id="volume-master-val">80</span>
+          </div>
+          <div class="setting-row">
+            <label>音乐音量</label>
+            <input type="range" id="volume-music" min="0" max="100" value="70">
+            <span id="volume-music-val">70</span>
+          </div>
+          <div class="setting-row">
+            <label>音效音量</label>
+            <input type="range" id="volume-sfx" min="0" max="100" value="90">
+            <span id="volume-sfx-val">90</span>
+          </div>
+          <div class="setting-row">
+            <label>静音</label>
+            <button class="btn btn-toggle" id="btn-mute-toggle">🔊 开启</button>
+          </div>
+        </div>
+        <button class="btn btn-secondary" id="btn-settings-back">返回</button>
+      </div>
+    </div>
+
+    <!-- 游戏 HUD -->
+    <div id="hud" class="hud hidden">
+      <!-- 顶部信息栏 -->
+      <div class="hud-top">
+        <div class="hud-left">
+          <div class="hud-brand">
+            <span class="hud-brand-orb"></span>
+            <div><small>MTX · MUSIC GAME</small><strong>音轨跃迁</strong></div>
+          </div>
+          <div class="hud-stat-card">
+            <div class="hud-item">
+              <span class="hud-label">得分</span>
+              <span class="hud-value" id="hud-score">0</span>
+            </div>
+            <div class="hud-item">
+              <span class="hud-label">最高分</span>
+              <span class="hud-value hud-best" id="hud-best">0</span>
+            </div>
+          </div>
+        </div>
+        <div class="hud-center">
+          <div class="hud-combo-center">
+            <span class="hud-label">Combo</span>
+            <span class="hud-value combo-val" id="hud-combo">0</span>
+          </div>
+          <div class="music-cue" id="hud-music-cue" aria-live="polite">
+          <span id="hud-song-title">IMMORTALS</span>
+            <strong id="hud-lyric">Feel the pulse inside</strong>
+            <em id="hud-section">INTRO</em>
+          </div>
+          <div class="level-progress-wrap">
+            <div class="progress-heading"><span class="hud-label" id="hud-level-name">第一关 · 脉冲都市</span><span id="hud-time">55s</span></div>
+            <div class="progress-bar-wrap">
+              <div class="progress-bar" id="hud-progress"></div>
+            </div>
+          </div>
+        </div>
+        <div class="hud-right">
+          <div class="hud-talent-badge" id="hud-talent-badge" title="当前天赋">
+            <span>天赋</span><strong id="hud-talent-name">积分共鸣</strong>
+          </div>
+          <div class="hud-life-card">
+            <span class="hud-label">生命</span>
+            <div class="lives-wrap" id="hud-lives"><!-- 动态生成 --></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 歌曲段落转场：只在 INTRO/VERSE/BUILD/CHORUS/DROP/FINAL 切换时短暂出现 -->
+      <div id="section-transition" class="section-transition hidden" aria-live="polite">
+        <span>SONG SECTION</span>
+        <strong id="section-transition-name">CHORUS</strong>
+          <small id="section-transition-song">IMMORTALS</small>
+      </div>
+
+      <!-- 底部技能栏 -->
+      <div class="hud-bottom">
+        <!-- 节拍指示器 -->
+        <div class="beat-indicator-wrap hud-beat">
+          <div class="beat-dot" id="hud-beat-1"></div>
+          <div class="beat-dot" id="hud-beat-2"></div>
+          <div class="beat-dot" id="hud-beat-3"></div>
+          <div class="beat-dot" id="hud-beat-4"></div>
+        </div>
+
+        <!-- 能量槽 -->
+        <div class="energy-wrap">
+          <span class="hud-label">音爆能量 · 每100分+20%</span>
+          <div class="energy-bar-wrap">
+            <div class="energy-bar" id="hud-energy"></div>
+          </div>
+        </div>
+
+        <!-- 技能按键 -->
+        <div class="skills-wrap">
+          <button type="button" class="skill-slot" id="skill-a" data-key="A" data-skill="shield" aria-label="释放 A 音盾">
+            <span class="skill-key">A</span>
+            <span class="skill-name">音盾</span>
+            <span class="skill-cooldown-bar"><span class="skill-cooldown-fill" id="skill-a-cd"></span></span>
+            <span class="skill-status" id="skill-a-status">就绪</span>
+          </button>
+          <button type="button" class="skill-slot" id="skill-s" data-key="S" data-skill="slow" aria-label="释放 S 慢拍">
+            <span class="skill-key">S</span>
+            <span class="skill-name">慢拍</span>
+            <span class="skill-cooldown-bar"><span class="skill-cooldown-fill" id="skill-s-cd"></span></span>
+            <span class="skill-status" id="skill-s-status">就绪</span>
+          </button>
+          <button type="button" class="skill-slot" id="skill-d" data-key="D" data-skill="dash" aria-label="释放 D 节奏冲刺">
+            <span class="skill-key">D</span>
+            <span class="skill-name">冲刺</span>
+            <span class="skill-cooldown-bar"><span class="skill-cooldown-fill" id="skill-d-cd"></span></span>
+            <span class="skill-status" id="skill-d-status">就绪</span>
+          </button>
+          <button type="button" class="skill-slot" id="skill-f" data-key="F" data-skill="burst" aria-label="释放 F 音爆">
+            <span class="skill-key">F</span>
+            <span class="skill-name">音爆</span>
+            <span class="skill-cooldown-bar"><span class="skill-cooldown-fill" id="skill-f-cd"></span></span>
+            <span class="skill-status" id="skill-f-status">需能量</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 暂停按钮 -->
+      <button class="help-btn" id="btn-skill-help" aria-label="查看技能说明">技能 ?</button>
+      <button class="pause-btn" id="btn-pause">⏸</button>
+    </div>
+
+    <!-- 暂停界面 -->
+    <div id="screen-pause" class="screen">
+      <div class="panel">
+        <h2 class="panel-title">游戏暂停</h2>
+        <div class="pause-buttons">
+          <button class="btn btn-primary" id="btn-resume">继续游戏</button>
+          <button class="btn btn-secondary" id="btn-restart-pause">重新开始</button>
+          <button class="btn btn-secondary" id="btn-quit">返回主菜单</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 通关结算界面 -->
+    <div id="screen-win" class="screen">
+      <div class="panel result-panel">
+        <h2 class="panel-title" id="win-title">关卡通关！</h2>
+        <div class="result-grade" id="win-grade">S+</div>
+        <div class="unlock-message hidden" id="win-unlock"></div>
+        <div class="result-stats">
+          <div class="stat-row"><span>最终得分</span><span id="win-score">0</span></div>
+          <div class="stat-row"><span>最高 Combo</span><span id="win-combo">0</span></div>
+          <div class="stat-row"><span>通关率</span><span id="win-progress">0%</span></div>
+          <div class="stat-row"><span>音符收集</span><span id="win-notes">0/0</span></div>
+          <div class="stat-row"><span>剩余生命</span><span id="win-lives">0</span></div>
+          <div class="stat-row"><span>完美节拍</span><span id="win-perfect">0</span></div>
+        </div>
+        <div class="result-buttons">
+          <button class="btn btn-primary" id="btn-next-level">下一关</button>
+          <button class="btn btn-secondary" id="btn-retry-win">再玩一次</button>
+          <button class="btn btn-secondary" id="btn-win-menu">返回主菜单</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 失败界面 -->
+    <div id="screen-fail" class="screen">
+      <div class="panel result-panel">
+        <h2 class="panel-title fail-title">游戏失败</h2>
+        <div class="result-grade fail-grade" id="fail-grade">C</div>
+        <div class="result-stats">
+          <div class="stat-row"><span>得分</span><span id="fail-score">0</span></div>
+          <div class="stat-row"><span>最高 Combo</span><span id="fail-combo">0</span></div>
+          <div class="stat-row"><span>通关率</span><span id="fail-progress">0%</span></div>
+          <div class="stat-row"><span>音符收集</span><span id="fail-notes">0/0</span></div>
+        </div>
+        <div class="result-buttons">
+          <button class="btn btn-primary" id="btn-retry">重新开始 (R)</button>
+          <button class="btn btn-secondary" id="btn-fail-menu">返回主菜单</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 首次引导提示 -->
+    <div id="screen-guide" class="screen">
+      <div class="guide-panel">
+        <div class="guide-kicker">新手任务简报</div>
+        <h2>进入音轨前，先认识赛道</h2>
+        <div class="guide-steps">
+          <div class="guide-step active" id="guide-step-0">
+            <div class="guide-icon guide-player-orb"></div>
+            <h3>目标：让能量球抵达终点</h3>
+            <p>电脑移动鼠标，手机在赛道上左右拖动，控制蓝色玩家球选择安全路线。</p>
+            <div class="guide-tip"><b>通关条件</b>：保留至少 1 点生命，坚持到顶部进度条达到 100%。</div>
+          </div>
+          <div class="guide-step" id="guide-step-1">
+            <h3>危险区域：看到这些请绕开</h3>
+            <div class="guide-legend-grid">
+              <div class="guide-legend"><i class="legend-wall"></i><span><b>发光方块 / 音墙</b><small>第一关为粉红色；撞击扣 1 点生命</small></span></div>
+              <div class="guide-legend"><i class="legend-zone legend-gap"></i><span><b>黑色缺口（红色边框）</b><small>第二、三关出现；进入缺口会立即失败</small></span></div>
+              <div class="guide-legend"><i class="legend-zone legend-hazard"></i><span><b>橙色危险地板</b><small>贴在赛道地面；触碰扣 1 点生命</small></span></div>
+            </div>
+          </div>
+          <div class="guide-step" id="guide-step-2">
+            <h3>收集物：主动靠近它们</h3>
+            <div class="guide-legend-grid">
+              <div class="guide-legend"><i class="legend-orb legend-green"></i><span><b>绿色球 / 普通音符</b><small>+100 分并增加 Combo</small></span></div>
+              <div class="guide-legend"><i class="legend-diamond legend-energy"></i><span><b>橙色球 / 音爆能量</b><small>补充 F 技能的能量槽</small></span></div>
+              <div class="guide-legend"><i class="legend-star">★</i><span><b>金色星 / 稀有音符</b><small>+300 分，优先收集</small></span></div>
+            </div>
+          </div>
+          <div class="guide-step" id="guide-step-3">
+            <div class="guide-icon guide-key-row"><span>A</span><span>S</span><span>D</span><span>F</span></div>
+            <h3>四种节拍技能</h3>
+            <div class="guide-skill-grid">
+              <span class="skill-cyan"><b>A</b><strong>A 键 · 音盾</strong><small>5 秒内持续免疫普通碰撞伤害</small></span>
+              <span class="skill-purple"><b>S</b><strong>S 键 · 慢拍</strong><small>障碍减速 4 秒，方便走位</small></span>
+              <span class="skill-gold"><b>D</b><strong>D 键 · 冲刺</strong><small>2 秒无敌，收集分数翻倍</small></span>
+              <span class="skill-pink"><b>F</b><strong>F 键 · 音爆</strong><small>能量满后清障；每得100分充能20%</small></span>
+            </div>
+          </div>
+          <div class="guide-step" id="guide-step-4">
+            <div class="guide-icon guide-beat-demo"><i></i><i></i><i></i><i></i></div>
+            <h3>看强拍，完成关卡</h3>
+            <p>底部四颗节拍灯中，金色强拍亮起时释放技能，可触发<span class="highlight">完美节拍 +500</span>。</p>
+            <div class="guide-goal-list">
+              <span>① 鼠标躲避音墙、黑色缺口和橙色危险地板</span>
+              <span>② 收集音符和音爆能量</span>
+              <span>③ 生命不归零，坚持到进度 100%</span>
+            </div>
+            <p class="guide-unlock-note">通关率达到 50%（A 级）后，结算页可直接进入并解锁第二关“霓虹风暴”。</p>
+          </div>
+        </div>
+        <div class="guide-nav">
+          <button class="btn btn-ghost" id="btn-guide-skip">直接开始</button>
+          <button class="btn btn-secondary" id="btn-guide-prev" disabled>上一步</button>
+          <span id="guide-page">1 / 5</span>
+          <button class="btn btn-primary" id="btn-guide-next">下一步</button>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- end ui-overlay -->
+
+  <!-- 音量提示 Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- 按顺序加载脚本（无 ES Module，兼容 file:// 协议） -->
+  <script src="js/audio.js"></script>
+  <script src="js/levels.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+  <script>
+    window.setTimeout(function () {
+      if (!window.BeatUI || !window.BeatGame || !window.BeatAudio || !window.BeatLevels) {
+        var text = document.getElementById('loading-text');
+        if (text) {
+          text.textContent = '启动失败：请确认 index.html 与 css、js 文件夹一起解压。';
+          text.classList.add('loading-error');
+        }
+      }
+    }, 1200);
+  </script>
+</body>
+</html>
